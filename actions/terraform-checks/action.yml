@@ -1,0 +1,45 @@
+name: Terraform static checks
+description: >-
+  Format, validate and lint one Terraform root or module without touching any cloud.
+  Runs with -backend=false, so it needs no credentials and no state.
+inputs:
+  directory: { description: Terraform root or module folder, required: true }
+  terraform-version: { description: Terraform version, default: "1.14.3" }
+runs:
+  using: composite
+  steps:
+    - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      with:
+        terraform_version: ${{ inputs.terraform-version }}
+        terraform_wrapper: false
+    - name: Install TFLint (pinned version, checksum verified)
+      shell: bash
+      env:
+        VERSION: "0.66.0"
+        SHA256: 22be11cadc25cd02401e94c0ccc91aa63467debb8485c2a755d98f4c0a9d1e2e
+      run: |
+        curl -fsSLo "$RUNNER_TEMP/tflint.zip" "https://github.com/terraform-linters/tflint/releases/download/v${VERSION}/tflint_linux_amd64.zip"
+        echo "${SHA256}  $RUNNER_TEMP/tflint.zip" | sha256sum -c -
+        unzip -oq "$RUNNER_TEMP/tflint.zip" -d "$RUNNER_TEMP"
+    - name: terraform fmt
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      run: terraform fmt -check -recursive -diff
+    - name: terraform init (no backend) and validate
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      run: |
+        # -lockfile=readonly: CI must use exactly the provider hashes committed
+        # in .terraform.lock.hcl, never silently pick up new ones.
+        if [[ -f .terraform.lock.hcl ]]; then lock=(-lockfile=readonly); else lock=(); fi
+        terraform init -backend=false -input=false "${lock[@]}"
+        terraform validate
+    - name: tflint (Azure ruleset)
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      env:
+        GITHUB_TOKEN: ${{ github.token }} # avoids API rate limits when downloading the plugin
+        CONFIG: ${{ github.action_path }}/tflint.hcl
+      run: |
+        "$RUNNER_TEMP/tflint" --init --config "$CONFIG"
+        "$RUNNER_TEMP/tflint" --config "$CONFIG" --format compact --minimum-failure-severity=warning

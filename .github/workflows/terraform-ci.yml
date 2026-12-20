@@ -1,0 +1,32 @@
+# Reusable Terraform static CI: no cloud access, no state, read-only token.
+# Run it on every PR that touches Terraform: environment roots AND modules,
+# because a module change can break every environment that uses it.
+name: terraform-ci
+
+on:
+  workflow_call:
+    inputs:
+      directories:
+        description: JSON array of Terraform roots and modules, e.g. ["infra/envs/lab","infra/modules/seclab"]
+        type: string
+        required: true
+      terraform-version: { type: string, default: "1.14.3" }
+
+permissions: {}
+
+jobs:
+  static:
+    name: fmt / validate / tflint (${{ matrix.directory }})
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: ${{ fromJSON(inputs.directories) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: OrenOren1/devsSecOp-tools/actions/terraform-checks@v1
+        with:
+          directory: ${{ matrix.directory }}
+          terraform-version: ${{ inputs.terraform-version }}

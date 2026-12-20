@@ -11,11 +11,17 @@ this repo owns **how**. One fix here reaches every service at its next `v1` bump
 | IaC | `actions/iac-scan` | Checkov (Terraform, Dockerfile, workflows, rendered Helm) | new finding not in the repo baseline |
 | Workflow lint | `actions/workflow-lint` | zizmor | unpinned action, injection, broad permissions |
 | Image | `actions/image-scan` | Trivy binary (checksum verified) + CycloneDX SBOM | HIGH/CRITICAL vuln, secret or misconfig |
+| Terraform static | `actions/terraform-checks` | `terraform fmt`, `init -lockfile=readonly`, `validate`, TFLint + Azure ruleset | bad format, invalid config, lint warnings |
+| Terraform plan | `actions/terraform-plan` | plan via OIDC (no client secret), plan kept as evidence | a delete or replace without the `allow-destroy` label |
+| PR guardrails | `actions/pr-guardrails` | policy on the diff itself | a new security exception without the `security-exception` label; flags CI changes |
 | Release | `actions/sign` | cosign keyless (GitHub OIDC) | runs only after the image gate passes |
 
 Reusable workflows:
 - `.github/workflows/node-service-ci.yml`: all gates, read-only permissions. Call it on every PR.
 - `.github/workflows/node-service-release.yml`: build, scan, push to GHCR, sign and attest the SBOM. Manual only.
+- `.github/workflows/terraform-ci.yml`: static Terraform checks for every root and module; no cloud access.
+- `.github/workflows/terraform-plan.yml`: plan against Azure with OIDC; enable once an Azure identity trusts the repo.
+- `.github/workflows/pr-guardrails.yml`: PR policy; call it with `types: [opened, synchronize, reopened, labeled, unlabeled]`.
 - `.github/workflows/self-test.yml`: proves each gate **blocks** the planted fixtures in `fixtures/vulnerable/`.
 
 ## Use it from a service repo

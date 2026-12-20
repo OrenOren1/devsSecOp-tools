@@ -54,7 +54,18 @@ cosign verify ghcr.io/orenoren1/seclab-app@sha256:<digest> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-## 8. Why split platform and service repos
+## 8. Terraform guardrails
+**Static (every PR touching `infra/`):** `terraform fmt -check`, `init -backend=false -lockfile=readonly` (CI may only use provider hashes already committed), `validate`, and TFLint with the Azure ruleset (catches invalid VM sizes, missing `prevent_destroy` on data stores, retired SKUs). Runs on environment roots **and** modules: a module change can break every environment that uses it.
+**Plan (once Azure is ready):** OIDC instead of a client secret: the Azure identity trusts only `repo:OrenOren1/azure-seops-lab:pull_request`, so a token from a fork or another repo is useless. The plan is uploaded as evidence (who changed what, when, and the reviewed plan), and any delete or replace fails the job until a human adds `allow-destroy`.
+**Exercise:** rename a resource in the module. The plan shows destroy + create; the job blocks. Then add a `moved {}` block and watch it become a no-op. That is the refactoring lesson.
+**Interview:** "How do you stop someone deleting production with a PR?" Plan on PR, destroy detection, required review, apply only from main with an environment approval, and `prevent_destroy` on stateful resources.
+
+## 9. PR guardrails (policy on the change, not the code)
+Scanners check code; guardrails check **what the PR is doing**. Editing `.checkov.baseline`, an ignore file, or adding `nosemgrep` / `checkov:skip` / `tflint-ignore` fails until the `security-exception` label is set, and the summary lists every exception. Pipeline file changes raise a warning.
+**Honest limit:** anyone with triage rights can add a label. The real control is CODEOWNERS on exception files + "require review from code owners" in the `main` ruleset; the label makes the decision visible and searchable for audits.
+**Exercise:** add `# nosemgrep` to a line in the app. CI blocks it. Add the label: it passes, and the run summary is your audit evidence.
+
+## 10. Why split platform and service repos
 - **Separation of duties:** the service team cannot weaken a gate in their own PR; changing a gate is a PR to the platform repo with its own reviewers.
 - **Consistency:** every service gets the same controls; auditors review one place.
 - **Versioning:** services pin `@v1`; the platform's self-test proves a change still blocks bad code before `v1` moves.
@@ -67,4 +78,6 @@ cosign verify ghcr.io/orenoren1/seclab-app@sha256:<digest> \
 | SCA, image scan, Dependabot | 8.8 | CC7.1 | system integrity | `npm audit`, Trivy reports |
 | Secret scan, OIDC, no stored keys | 8.24, 5.17 | CC6.1 | access control | gitleaks report, workflow permissions |
 | SBOM + signature | 5.21, 8.30 | CC8.1 | record integrity | SBOM artifact, `cosign verify` |
+| Terraform plan on PR, destroy label, plan artifact | 8.32, 8.9 | CC8.1 | change control, audit trail | plan artifact, PR labels |
+| Exception label + CODEOWNERS | 5.4, 8.32 | CC8.1 | authorised changes | PR history filtered by label |
 | Structured request log with request ID | 8.15 | CC7.2 | audit trail | app logs in Log Analytics |
