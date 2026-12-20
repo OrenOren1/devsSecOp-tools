@@ -1,0 +1,17 @@
+name: PR guardrails
+description: >-
+  Policy checks on the pull request itself, not the code: a change that weakens a
+  security gate needs the security-exception label, and CI or pipeline changes
+  are flagged for review. Needs a checkout with fetch-depth 0.
+inputs:
+  base-ref: { description: Base branch of the PR, required: true }
+  labels: { description: JSON array of the PR's label names, required: true }
+runs:
+  using: composite
+  steps:
+    - name: Check changed files against policy
+      shell: bash
+      env:
+        BASE: ${{ inputs.base-ref }}
+        LABELS: ${{ inputs.labels }}
+      run: "${{ github.action_path }}/guardrails.sh"

@@ -1,0 +1,70 @@
+name: Terraform plan (OIDC, no stored secrets)
+description: >-
+  Logs in to Azure with the workflow's OIDC token, runs terraform plan for one
+  environment, publishes the plan as evidence and reports whether it deletes or
+  replaces anything. Needs permissions id-token write and contents read.
+inputs:
+  directory: { description: Environment folder, e.g. infra/envs/lab, required: true }
+  client-id: { description: Client ID of the Entra app or managed identity trusted for this repo, required: true }
+  tenant-id: { description: Entra tenant ID, required: true }
+  subscription-id: { description: Target subscription ID, required: true }
+  terraform-version: { description: Terraform version, default: "1.14.3" }
+outputs:
+  has-destroy:
+    description: "true if the plan deletes or replaces any resource"
+    value: ${{ steps.analyse.outputs.has-destroy }}
+runs:
+  using: composite
+  steps:
+    - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      with:
+        terraform_version: ${{ inputs.terraform-version }}
+        terraform_wrapper: false
+    - name: init and plan
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      env:
+        # The azurerm provider and backend exchange the GitHub OIDC token for an
+        # Azure token directly. Nothing long-lived is stored in GitHub.
+        ARM_USE_OIDC: "true"
+        ARM_CLIENT_ID: ${{ inputs.client-id }}
+        ARM_TENANT_ID: ${{ inputs.tenant-id }}
+        ARM_SUBSCRIPTION_ID: ${{ inputs.subscription-id }}
+        TF_VAR_subscription_id: ${{ inputs.subscription-id }}
+        TF_IN_AUTOMATION: "true"
+      run: |
+        terraform init -input=false -lockfile=readonly
+        terraform plan -input=false -lock-timeout=5m -out=tfplan
+        terraform show -json tfplan > tfplan.json
+        terraform show -no-color tfplan > tfplan.txt
+    - name: Analyse plan
+      id: analyse
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      run: |
+        destroy=$(jq '[.resource_changes[]? | select(.change.actions | index("delete"))] | length' tfplan.json)
+        {
+          echo "### terraform plan: \`$PWD\`"
+          echo
+          jq -r '[.resource_changes[]? | .change.actions | join("+")] | group_by(.) | map("- \(.[0]): \(length)") | .[]' tfplan.json
+          echo
+          if (( destroy > 0 )); then
+            echo "**$destroy resource(s) deleted or replaced:**"
+            jq -r '.resource_changes[]? | select(.change.actions | index("delete")) | "- `\(.address)` (\(.change.actions | join("+")))"' tfplan.json
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"
+        if (( destroy > 0 )); then echo "has-destroy=true" >> "$GITHUB_OUTPUT"; else echo "has-destroy=false" >> "$GITHUB_OUTPUT"; fi
+    - name: Artifact name
+      id: name
+      shell: bash
+      env:
+        DIR: ${{ inputs.directory }}
+      run: echo "value=tfplan-${DIR//\//-}" >> "$GITHUB_OUTPUT"
+    - name: Keep the plan as evidence
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.name.outputs.value }}
+        path: |
+          ${{ inputs.directory }}/tfplan.txt
+          ${{ inputs.directory }}/tfplan.json
+        retention-days: 30

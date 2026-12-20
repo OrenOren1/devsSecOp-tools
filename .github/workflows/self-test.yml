@@ -58,3 +58,31 @@ jobs:
         run: |
           echo "sast=$SAST iac=$IAC image=$IMAGE"
           [[ "$SAST" == failure && "$IAC" == failure && "$IMAGE" == failure ]]
+
+  terraform-checks:
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Clean Terraform passes
+        uses: ./actions/terraform-checks
+        with: { directory: fixtures/terraform/good }
+      - id: bad
+        name: Bad Terraform is blocked
+        continue-on-error: true
+        uses: ./actions/terraform-checks
+        with: { directory: fixtures/terraform/bad }
+      - name: The bad fixture must have failed
+        env:
+          OUTCOME: ${{ steps.bad.outcome }}
+        run: '[[ "$OUTCOME" == failure ]]'
+
+  pr-guardrails:
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Guardrails pass, block and accept labels as designed
+        run: fixtures/guardrails-test.sh "$PWD/actions/pr-guardrails/guardrails.sh"

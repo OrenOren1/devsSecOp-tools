@@ -1,0 +1,22 @@
+# Reusable PR policy checks. Call it with these pull_request types so that
+# adding or removing a label re-evaluates the policy:
+#   on: { pull_request: { types: [opened, synchronize, reopened, labeled, unlabeled] } }
+name: pr-guardrails
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  guardrails:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: OrenOren1/devsSecOp-tools/actions/pr-guardrails@v1
+        with:
+          base-ref: ${{ github.base_ref }}
+          labels: ${{ toJSON(github.event.pull_request.labels.*.name) }}

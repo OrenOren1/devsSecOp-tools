@@ -1,0 +1,48 @@
+# Reusable Terraform plan against real Azure, using OIDC (no client secret).
+# Separate from terraform-ci.yml because it needs id-token: write and an Azure
+# identity; callers enable it only once that identity exists.
+# A plan that deletes or replaces anything fails unless the PR has the
+# 'allow-destroy' label, so an accidental destroy cannot slip through review.
+name: terraform-plan
+
+on:
+  workflow_call:
+    inputs:
+      roots: { description: JSON array of environment roots, type: string, required: true }
+      terraform-version: { type: string, default: "1.14.3" }
+      azure-client-id: { type: string, required: true }
+      azure-tenant-id: { type: string, required: true }
+      azure-subscription-id: { type: string, required: true }
+
+permissions: {}
+
+jobs:
+  plan:
+    name: plan (${{ matrix.root }})
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # OIDC token exchanged for a short-lived Azure token
+    strategy:
+      fail-fast: false
+      matrix:
+        root: ${{ fromJSON(inputs.roots) }}
+    concurrency:
+      group: tfplan-${{ github.repository }}-${{ matrix.root }}
+      cancel-in-progress: false # never kill a run that may hold the state lock
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: plan
+        uses: OrenOren1/devsSecOp-tools/actions/terraform-plan@v1
+        with:
+          directory: ${{ matrix.root }}
+          terraform-version: ${{ inputs.terraform-version }}
+          client-id: ${{ inputs.azure-client-id }}
+          tenant-id: ${{ inputs.azure-tenant-id }}
+          subscription-id: ${{ inputs.azure-subscription-id }}
+      - name: Block deletes without the allow-destroy label
+        if: steps.plan.outputs.has-destroy == 'true' && !contains(github.event.pull_request.labels.*.name, 'allow-destroy')
+        run: |
+          echo "::error title=Plan deletes resources::This plan deletes or replaces resources. Review the plan summary, then add the 'allow-destroy' label if it is intended."
+          exit 1
