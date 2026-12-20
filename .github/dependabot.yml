@@ -1,0 +1,7 @@
+version: 2
+updates:
+  # Proposes SHA bumps for pinned actions, with the version in the comment.
+  - package-ecosystem: github-actions
+    directories: ["/", "/actions/*"]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }  # let the community catch a bad release first

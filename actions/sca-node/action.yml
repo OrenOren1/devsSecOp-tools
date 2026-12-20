@@ -1,0 +1,30 @@
+name: Node build, test and dependency scan
+description: Installs from the lockfile without install scripts, runs tests with coverage, then npm audit and registry signature checks.
+inputs:
+  working-directory: { description: Folder with package.json, default: "." }
+  node-version: { description: Node.js version, default: "22" }
+  audit-level: { description: Lowest npm audit severity that fails the job, default: high }
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node-version }}
+    - name: Install exactly what the lockfile says, no install scripts
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: npm ci --ignore-scripts
+    - name: Unit tests with coverage
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: node --test --experimental-test-coverage
+    - name: Known vulnerabilities in dependencies (SCA)
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        LEVEL: ${{ inputs.audit-level }}
+      run: npm audit --audit-level="$LEVEL"
+    - name: Package provenance and registry signatures
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: npm audit signatures

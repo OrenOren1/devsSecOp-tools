@@ -1,0 +1,44 @@
+# Reusable release: build, scan (blocking), then push, sign and attest the SAME image.
+# The caller must grant: contents read, packages write, id-token write.
+name: node-service-release
+
+on:
+  workflow_call:
+    inputs:
+      app-dir: { type: string, default: "." }
+      image-name: { type: string, required: true }
+      trivy-ignorefile: { type: string, default: "" }
+    outputs:
+      digest-ref:
+        description: Signed image@sha256 reference
+        value: ${{ jobs.release.outputs.digest-ref }}
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write   # push to GHCR
+      id-token: write   # OIDC token for keyless signing
+    outputs:
+      digest-ref: ${{ steps.sign.outputs.digest-ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: scan
+        uses: OrenOren1/devsSecOp-tools/actions/image-scan@v1
+        with:
+          context: ${{ inputs.app-dir }}
+          image: ${{ inputs.image-name }}
+          ignorefile: ${{ inputs.trivy-ignorefile }}
+      - id: sign
+        uses: OrenOren1/devsSecOp-tools/actions/sign@v1
+        with:
+          image: ${{ steps.scan.outputs.image }}
+          registry-image: ghcr.io/${{ github.repository_owner }}/${{ inputs.image-name }}
+          token: ${{ github.token }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: release-evidence, path: reports/, retention-days: 30 }

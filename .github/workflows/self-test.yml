@@ -1,0 +1,58 @@
+# The platform tests itself: each gate must PASS clean code and BLOCK the planted fixtures.
+# A security gate that never fails is not proven to work.
+name: self-test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-own-workflows:
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./actions/workflow-lint
+
+  secret-scan-passes-clean-history:
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: ./actions/secret-scan
+
+  gates-block-vulnerable-fixtures:
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: sast
+        continue-on-error: true
+        uses: ./actions/sast
+        with: { paths: tests/fixtures/vulnerable/app }
+      - id: iac
+        continue-on-error: true
+        uses: ./actions/iac-scan
+        with: { directory: tests/fixtures/vulnerable/iac }
+      - id: image
+        continue-on-error: true
+        uses: ./actions/image-scan
+        with: { context: tests/fixtures/vulnerable/app, image: fixture }
+      - name: Every gate must have failed
+        env:
+          SAST: ${{ steps.sast.outcome }}
+          IAC: ${{ steps.iac.outcome }}
+          IMAGE: ${{ steps.image.outcome }}
+        run: |
+          echo "sast=$SAST iac=$IAC image=$IMAGE"
+          [[ "$SAST" == failure && "$IAC" == failure && "$IMAGE" == failure ]]

@@ -1,0 +1,11 @@
+name: Workflow security lint (zizmor)
+description: Finds risky GitHub Actions patterns such as unpinned actions, script injection and over-broad permissions.
+runs:
+  using: composite
+  steps:
+    - name: zizmor
+      shell: bash
+      run: |
+        pipx install zizmor==1.33.1
+        # Scans workflows and composite actions; reads .github/zizmor.yml if present.
+        zizmor --offline --min-severity medium .

@@ -1,0 +1,24 @@
+name: SAST (Semgrep)
+description: Public Semgrep rule packs plus this platform's own rules. Fails on any finding.
+inputs:
+  paths: { description: Space-separated paths to scan, default: "." }
+  extra-config: { description: Optional repo-specific rules file or folder, default: "" }
+runs:
+  using: composite
+  steps:
+    - name: semgrep
+      shell: bash
+      env:
+        IMAGE: semgrep/semgrep:1.189.0@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
+        RULES: ${{ github.action_path }}/rules
+        PATHS: ${{ inputs.paths }}
+        EXTRA: ${{ inputs.extra-config }}
+      run: |
+        mkdir -p reports
+        args=(semgrep scan --metrics=off --error
+              --config p/javascript --config p/nodejs --config p/dockerfile
+              --config /platform-rules
+              --sarif-output=/src/reports/semgrep.sarif)
+        [[ -n "$EXTRA" ]] && args+=(--config "/src/$EXTRA")
+        # shellcheck disable=SC2086 # PATHS is a deliberate word list
+        docker run --rm -v "$PWD:/src" -v "$RULES:/platform-rules:ro" -w /src "$IMAGE" "${args[@]}" $PATHS

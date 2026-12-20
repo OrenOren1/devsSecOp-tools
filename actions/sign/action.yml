@@ -1,0 +1,44 @@
+name: Push, sign and attest
+description: Pushes the scanned image by digest, signs it with Sigstore keyless signing (GitHub OIDC, no keys to store) and attaches the SBOM as a signed attestation. Needs permissions id-token write and packages write.
+inputs:
+  image: { description: Local image reference to publish, required: true }
+  registry-image: { description: Target, e.g. ghcr.io/owner/name, required: true }
+  sbom: { description: SBOM file to attest, default: reports/sbom.cdx.json }
+  token: { description: Registry token, required: true }
+outputs:
+  digest-ref:
+    description: Immutable image@sha256 reference that was signed
+    value: ${{ steps.push.outputs.ref }}
+runs:
+  using: composite
+  steps:
+    - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      with:
+        cosign-release: v3.1.7
+    - name: Log in to registry
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+        TARGET: ${{ inputs.registry-image }}
+      run: echo "$TOKEN" | docker login "${TARGET%%/*}" -u "$GITHUB_ACTOR" --password-stdin
+    - name: Push
+      id: push
+      shell: bash
+      env:
+        SRC: ${{ inputs.image }}
+        TARGET: ${{ inputs.registry-image }}
+      run: |
+        TARGET="${TARGET,,}" # registry paths must be lowercase
+        docker tag "$SRC" "$TARGET:$GITHUB_SHA"
+        docker push "$TARGET:$GITHUB_SHA"
+        ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$TARGET:$GITHUB_SHA")
+        echo "ref=$ref" >> "$GITHUB_OUTPUT"
+        echo "Published $ref" >> "$GITHUB_STEP_SUMMARY"
+    - name: Sign and attest by digest, never by tag
+      shell: bash
+      env:
+        REF: ${{ steps.push.outputs.ref }}
+        SBOM: ${{ inputs.sbom }}
+      run: |
+        cosign sign --yes "$REF"
+        cosign attest --yes --type cyclonedx --predicate "$SBOM" "$REF"

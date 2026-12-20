@@ -1,0 +1,40 @@
+name: IaC scan (Checkov)
+description: Scans Terraform, Dockerfiles, GitHub workflows and a rendered Helm chart. A baseline file lets existing findings through while blocking new ones.
+inputs:
+  directory: { description: Folder to scan, default: "." }
+  baseline: { description: Optional .checkov.baseline path (accepted, tracked findings), default: "" }
+  helm-chart: { description: Optional chart path to render and scan, default: "" }
+  helm-set: { description: Optional --set values needed to render the chart, default: "" }
+runs:
+  using: composite
+  steps:
+    - name: Install pinned Checkov
+      shell: bash
+      run: pipx install checkov==3.4.15
+    - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      if: inputs.helm-chart != ''
+    - name: Render Helm chart
+      if: inputs.helm-chart != ''
+      shell: bash
+      env:
+        CHART: ${{ inputs.helm-chart }}
+        SET: ${{ inputs.helm-set }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/rendered"
+        helm template scan "$CHART" ${SET:+--set "$SET"} > "$RUNNER_TEMP/rendered/chart.yaml"
+    - name: checkov
+      shell: bash
+      env:
+        DIR: ${{ inputs.directory }}
+        BASELINE: ${{ inputs.baseline }}
+        CHART: ${{ inputs.helm-chart }}
+      run: |
+        mkdir -p reports
+        args=(--quiet --compact --skip-download
+              --framework terraform dockerfile github_actions kubernetes
+              --output cli --output sarif --output-file-path console,reports)
+        [[ -n "$BASELINE" ]] && args+=(--baseline "$BASELINE")
+        checkov -d "$DIR" --skip-path node_modules "${args[@]}"
+        if [[ -n "$CHART" ]]; then
+          checkov -f "$RUNNER_TEMP/rendered/chart.yaml" --quiet --compact --skip-download --framework kubernetes
+        fi

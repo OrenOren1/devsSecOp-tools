@@ -1,0 +1,97 @@
+# Reusable DevSecOps CI for Node.js services. Every job is read-only.
+# A service repo calls it with:
+#   uses: OrenOren1/devsSecOp-tools/.github/workflows/node-service-ci.yml@v1
+name: node-service-ci
+
+on:
+  workflow_call:
+    inputs:
+      app-dir: { type: string, default: "." }
+      node-version: { type: string, default: "22" }
+      image-name: { type: string, required: true }
+      iac-baseline: { type: string, default: "" }
+      helm-chart: { type: string, default: "" }
+      helm-set: { type: string, default: "" }
+      trivy-ignorefile: { type: string, default: "" }
+      semgrep-extra-config: { type: string, default: "" }
+
+permissions: {}
+
+jobs:
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: OrenOren1/devsSecOp-tools/actions/secret-scan@v1
+
+  sast:
+    name: SAST
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: OrenOren1/devsSecOp-tools/actions/sast@v1
+        with:
+          paths: ${{ inputs.app-dir }}
+          extra-config: ${{ inputs.semgrep-extra-config }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: sast-report, path: reports/, retention-days: 7 }
+
+  sca:
+    name: Build, test, SCA
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: OrenOren1/devsSecOp-tools/actions/sca-node@v1
+        with:
+          working-directory: ${{ inputs.app-dir }}
+          node-version: ${{ inputs.node-version }}
+
+  iac:
+    name: IaC scan
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: OrenOren1/devsSecOp-tools/actions/iac-scan@v1
+        with:
+          baseline: ${{ inputs.iac-baseline }}
+          helm-chart: ${{ inputs.helm-chart }}
+          helm-set: ${{ inputs.helm-set }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: iac-report, path: reports/, retention-days: 7 }
+
+  workflow-lint:
+    name: Workflow lint
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: OrenOren1/devsSecOp-tools/actions/workflow-lint@v1
+
+  image:
+    name: Image build, scan, SBOM
+    needs: [sca]
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: OrenOren1/devsSecOp-tools/actions/image-scan@v1
+        with:
+          context: ${{ inputs.app-dir }}
+          image: ${{ inputs.image-name }}
+          ignorefile: ${{ inputs.trivy-ignorefile }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: image-report-and-sbom, path: reports/, retention-days: 7 }

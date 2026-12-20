@@ -1,0 +1,9 @@
+# Third-party actions must be pinned to a full commit SHA.
+# Our own repos (the platform) may use a tag (v1): we control it, and a tag
+# protection ruleset on that repo stops anyone moving or deleting the tag.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "OrenOren1/*": ref-pin
+        "*": hash-pin
