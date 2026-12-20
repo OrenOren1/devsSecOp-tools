@@ -36,18 +36,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      # Fixtures live outside tests/: Semgrep skips test folders by default,
+      # which hid them in the first run and made this self-test fail (correctly).
       - id: sast
         continue-on-error: true
         uses: ./actions/sast
-        with: { paths: tests/fixtures/vulnerable/app }
+        with: { paths: fixtures/vulnerable/app }
       - id: iac
         continue-on-error: true
         uses: ./actions/iac-scan
-        with: { directory: tests/fixtures/vulnerable/iac }
+        with: { directory: fixtures/vulnerable/iac }
       - id: image
         continue-on-error: true
         uses: ./actions/image-scan
-        with: { context: tests/fixtures/vulnerable/app, image: fixture }
+        with: { context: fixtures/vulnerable/app, image: fixture }
       - name: Every gate must have failed
         env:
           SAST: ${{ steps.sast.outcome }}

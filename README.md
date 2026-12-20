@@ -16,7 +16,7 @@ this repo owns **how**. One fix here reaches every service at its next `v1` bump
 Reusable workflows:
 - `.github/workflows/node-service-ci.yml`: all gates, read-only permissions. Call it on every PR.
 - `.github/workflows/node-service-release.yml`: build, scan, push to GHCR, sign and attest the SBOM. Manual only.
-- `.github/workflows/self-test.yml`: proves each gate **blocks** the planted fixtures in `tests/fixtures/vulnerable/`.
+- `.github/workflows/self-test.yml`: proves each gate **blocks** the planted fixtures in `fixtures/vulnerable/`.
 
 ## Use it from a service repo
 ```yaml
